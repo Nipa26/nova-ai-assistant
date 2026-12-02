@@ -21,4 +21,10 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
+export const sendChatMessage = async (messages) => {
+    const response = await api.post('/chat', { messages });
+
+    return response.data;
+};
+
 export default api;
