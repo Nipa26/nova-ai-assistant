@@ -12,13 +12,14 @@ import {
     Send,
     Settings,
     Sparkles,
+    Trash2,
     UserRound,
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
-import api, { sendChatMessage } from '../../services/api';
+import api, { deleteConversation, getConversation, getConversations, sendChatMessage } from '../../services/api';
 
 const suggestions = [
     {
@@ -49,8 +50,29 @@ export default function Dashboard() {
     const [message, setMessage] = useState('');
     const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [conversationId, setConversationId] = useState(null);
+
+    const [conversations, setConversations] = useState([]);
+    const [historyLoading, setHistoryLoading] = useState(true);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchTerm, setSearchTerm] = useState('');
 
     const user = JSON.parse(localStorage.getItem('nova_user') || '{}');
+
+    const loadConversations = async () => {
+        try {
+            const response = await getConversations();
+            setConversations(response.conversations || []);
+        } catch (error) {
+            toast.error('Unable to load chat history.');
+        } finally {
+            setHistoryLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        loadConversations();
+    }, []);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({
@@ -77,7 +99,55 @@ export default function Dashboard() {
 
         setMessages([]);
         setMessage('');
+        setConversationId(null);
         setSidebarOpen(false);
+    };
+
+    const handleSelectConversation = async (id) => {
+        if (loading) return;
+
+        try {
+            const response = await getConversation(id);
+
+            setConversationId(response.conversation.id);
+            setMessages(
+                (response.conversation.messages || []).map((item) => ({
+                    role: item.role,
+                    content: item.content,
+                }))
+            );
+
+            setMessage('');
+            setSidebarOpen(false);
+        } catch (error) {
+            toast.error('Unable to open this conversation.');
+        }
+    };
+
+    const handleDeleteConversation = async (e, id) => {
+        e.stopPropagation();
+
+        if (loading) return;
+
+        const confirmed = window.confirm('Are you sure you want to delete this conversation?');
+
+        if (!confirmed) return;
+
+        try {
+            await deleteConversation(id);
+
+            setConversations((prev) => prev.filter((conversation) => conversation.id !== id));
+
+            if (conversationId === id) {
+                setConversationId(null);
+                setMessages([]);
+                setMessage('');
+            }
+
+            toast.success('Conversation deleted successfully!');
+        } catch (error) {
+            toast.error('Unable to delete conversation.');
+        }
     };
 
     const handleSend = async (e) => {
@@ -87,29 +157,19 @@ export default function Dashboard() {
 
         if (!userMessage || loading) return;
 
-        const conversation = [
-            ...messages,
-            {
-                role: 'user',
-                content: userMessage,
-            },
-        ].slice(-30);
-
         setMessage('');
+        setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
 
-        setMessages(conversation);
         setLoading(true);
 
         try {
-            const response = await sendChatMessage(conversation);
+            const response = await sendChatMessage(userMessage, conversationId);
 
-            setMessages((prev) => [
-                ...prev,
-                {
-                    role: 'assistant',
-                    content: response.message,
-                },
-            ]);
+            setConversationId(response.conversation_id);
+
+            setMessages((prev) => [...prev, { role: 'assistant', content: response.message }]);
+
+            await loadConversations();
         } catch (error) {
             const errorMessage = error.response?.data?.message || 'Something went wrong. Please try again.';
 
@@ -125,6 +185,10 @@ export default function Dashboard() {
             handleSend(e);
         }
     };
+
+    const filteredConversations = conversations.filter((conversation) =>
+        conversation.title?.toLowerCase().includes(searchTerm.toLowerCase())
+    );
 
     return (
         <div className="flex h-screen overflow-hidden bg-[#080b16] text-white">
@@ -153,7 +217,7 @@ export default function Dashboard() {
                     </button>
                 </div>
 
-                <div className="p-4">
+                <div className="flex-1 overflow-y-auto p-4">
                     <button
                         onClick={handleNewChat}
                         className="flex w-full items-center gap-3 rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white transition hover:bg-violet-500"
@@ -167,27 +231,88 @@ export default function Dashboard() {
                             Workspace
                         </p>
 
-                        <button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-gray-300 transition hover:bg-white/5">
+                        <button
+                            onClick={() => {
+                                setSearchOpen((prev) => !prev);
+                                setSearchTerm('');
+                            }}
+                            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-gray-300 transition hover:bg-white/5"
+                        >
                             <Search size={19} />
                             Search Chats
                         </button>
 
-                        <button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-gray-300 transition hover:bg-white/5">
+                        {searchOpen && (
+                            <input
+                                type="text"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                placeholder="Search conversations..."
+                                className="mt-2 w-full rounded-xl border border-white/10 bg-[#111626] px-3 py-2 text-sm text-white outline-none placeholder:text-gray-500 focus:border-violet-500"
+                            />
+                        )}
+
+                        <button
+                            onClick={() => {
+                                setSearchOpen(false);
+                                setSearchTerm('');
+                            }}
+                            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-gray-300 transition hover:bg-white/5"
+                        >
                             <MessageSquare size={19} />
                             Chat History
                         </button>
                     </div>
 
                     <div className="mt-8">
-                        <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                            Recent Chats
-                        </p>
+                        <div className="mb-3 flex items-center justify-between px-3">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Recent Chats</p>
 
-                        <p className="px-3 py-3 text-sm text-gray-500">No saved conversations yet</p>
+                            <span className="text-xs text-gray-600">{conversations.length}</span>
+                        </div>
+
+                        {historyLoading ? (
+                            <div className="flex items-center gap-2 px-3 py-3 text-sm text-gray-500">
+                                <LoaderCircle size={15} className="animate-spin" />
+                                Loading chats...
+                            </div>
+                        ) : filteredConversations.length === 0 ? (
+                            <p className="px-3 py-3 text-sm text-gray-500">
+                                {searchTerm ? 'No matching conversations found.' : 'No saved conversations yet'}
+                            </p>
+                        ) : (
+                            <div className="space-y-1">
+                                {filteredConversations.map((conversation) => (
+                                    <div
+                                        key={conversation.id}
+                                        onClick={() => handleSelectConversation(conversation.id)}
+                                        className={`group flex cursor-pointer items-center gap-2 rounded-xl px-3 py-3 transition hover:bg-white/5 ${
+                                            conversationId === conversation.id
+                                                ? 'bg-violet-500/10 text-violet-300'
+                                                : 'text-gray-400'
+                                        }`}
+                                    >
+                                        <MessageSquare size={16} className="shrink-0" />
+
+                                        <span className="min-w-0 flex-1 truncate text-sm">
+                                            {conversation.title || 'New Chat'}
+                                        </span>
+
+                                        <button
+                                            onClick={(e) => handleDeleteConversation(e, conversation.id)}
+                                            title="Delete conversation"
+                                            className="shrink-0 rounded-lg p-1.5 text-gray-500 opacity-0 transition hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100"
+                                        >
+                                            <Trash2 size={15} />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
-                <div className="mt-auto border-t border-white/10 p-4">
+                <div className="border-t border-white/10 p-4">
                     <button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-gray-300 transition hover:bg-white/5">
                         <Settings size={19} />
                         Settings

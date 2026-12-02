@@ -21,8 +21,29 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-export const sendChatMessage = async (messages) => {
-    const response = await api.post('/chat', { messages });
+export const sendChatMessage = async (message, conversationId = null) => {
+    const response = await api.post('/chat', {
+        message,
+        conversation_id: conversationId,
+    });
+
+    return response.data;
+};
+
+export const getConversations = async () => {
+    const response = await api.get('/conversations');
+
+    return response.data;
+};
+
+export const getConversation = async (id) => {
+    const response = await api.get(`/conversations/${id}`);
+
+    return response.data;
+};
+
+export const deleteConversation = async (id) => {
+    const response = await api.delete(`/conversations/${id}`);
 
     return response.data;
 };
