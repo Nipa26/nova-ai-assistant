@@ -116,6 +116,8 @@ export default function Dashboard() {
                     id: item.id,
                     role: item.role,
                     content: item.content,
+                    responseType: item.metadata?.type ?? item.structured_output?.type ?? item.response_type ?? null,
+                    summary: item.metadata?.summary ?? item.structured_output?.summary ?? item.summary ?? '',
                 }))
             );
 
@@ -226,7 +228,10 @@ export default function Dashboard() {
                     id: `assistant-${Date.now()}`,
                     role: 'assistant',
                     content:
-                        typeof response.message === 'string' ? response.message : (response.message?.content ?? ''),
+                        response.structured_output?.content ??
+                        (typeof response.message === 'string' ? response.message : (response.message?.content ?? '')),
+                    responseType: response.structured_output?.type ?? 'answer',
+                    summary: response.structured_output?.summary ?? '',
                 },
             ]);
 
@@ -544,7 +549,39 @@ export default function Dashboard() {
                                                     : 'rounded-bl-md border border-slate-800 bg-slate-900 text-slate-200'
                                             }`}
                                         >
-                                            <p className="whitespace-pre-wrap break-words">{item.content}</p>
+                                            {item.role === 'assistant' && (
+                                                <div className="mb-3 flex flex-wrap items-center gap-2">
+                                                    <span
+                                                        className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
+                                                            item.responseType === 'refusal'
+                                                                ? 'bg-red-500/10 text-red-400'
+                                                                : item.responseType === 'clarification'
+                                                                  ? 'bg-amber-500/10 text-amber-400'
+                                                                  : 'bg-emerald-500/10 text-emerald-400'
+                                                        }`}
+                                                    >
+                                                        {item.responseType
+                                                            ? item.responseType.replace(/_/g, ' ')
+                                                            : 'AI response'}
+                                                    </span>
+                                                    {item.summary && (
+                                                        <span className="text-xs text-slate-500">
+                                                            Structured response
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {item.role === 'assistant' && item.summary && (
+                                                <div className="mb-3 rounded-xl border border-blue-500/20 bg-blue-500/5 px-3 py-2">
+                                                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                                                        Summary
+                                                    </p>
+                                                    <p className="text-xs leading-5 text-slate-300">{item.summary}</p>
+                                                </div>
+                                            )}
+
+                                            <p className="whitespace-pre-wrap wrap-words">{item.content}</p>
                                         </div>
 
                                         {item.role === 'user' && (
