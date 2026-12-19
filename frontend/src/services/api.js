@@ -48,4 +48,12 @@ export const deleteConversation = async (id) => {
     return response.data;
 };
 
+export const renameConversation = async (id, title) => {
+    const response = await api.put(`/conversations/${id}`, {
+        title,
+    });
+
+    return response.data;
+};
+
 export default api;

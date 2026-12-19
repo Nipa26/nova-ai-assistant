@@ -36,6 +36,28 @@ class ConversationController extends Controller
         ]);
     }
 
+    public function update(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless(
+            $conversation->user_id === $request->user()->id,
+            404
+        );
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'min:1', 'max:100'],
+        ]);
+
+        $conversation->update([
+            'title' => trim($validated['title']),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Conversation renamed successfully.',
+            'conversation' => $conversation->fresh(),
+        ]);
+    }
+
     public function destroy(Request $request, Conversation $conversation): JsonResponse
     {
         abort_unless(
