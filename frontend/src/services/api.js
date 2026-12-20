@@ -30,8 +30,17 @@ export const sendChatMessage = async (message, conversationId = null) => {
     return response.data;
 };
 
-// Streaming AI response
+// Logout
+export const logout = async () => {
+    try {
+        const response = await api.post('/logout');
+        return response.data;
+    } finally {
+        localStorage.removeItem('nova_token');
+    }
+};
 
+// Streaming AI response
 export const streamChatMessage = async (message, conversationId = null, onChunk = () => {}, onComplete = () => {}) => {
     const token = localStorage.getItem('nova_token');
 
@@ -78,7 +87,7 @@ export const streamChatMessage = async (message, conversationId = null, onChunk 
 
         if (!match) return;
 
-        let encoded = rawJson.slice(match.index + match[0].length);
+        const encoded = rawJson.slice(match.index + match[0].length);
 
         for (let index = encoded.length; index > 0; index--) {
             try {
@@ -171,19 +180,16 @@ export const streamChatMessage = async (message, conversationId = null, onChunk 
 
 export const getConversations = async () => {
     const response = await api.get('/conversations');
-
     return response.data;
 };
 
 export const getConversation = async (id) => {
     const response = await api.get(`/conversations/${id}`);
-
     return response.data;
 };
 
 export const deleteConversation = async (id) => {
     const response = await api.delete(`/conversations/${id}`);
-
     return response.data;
 };
 

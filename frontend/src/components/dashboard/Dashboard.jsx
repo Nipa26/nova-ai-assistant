@@ -2,9 +2,9 @@ import {
     Bot,
     Check,
     LoaderCircle,
+    LogOut,
     Menu,
     MessageSquare,
-    MoreHorizontal,
     Pencil,
     Plus,
     Search,
@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useNavigate } from 'react-router-dom';
 
 import {
     deleteConversation,
     getConversation,
     getConversations,
+    logout,
     renameConversation,
     streamChatMessage,
 } from '../../services/api';
@@ -49,10 +51,13 @@ const formatDate = (date) => {
 };
 
 export default function Dashboard() {
+    const navigate = useNavigate();
+
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [message, setMessage] = useState('');
     const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
 
     const [conversationId, setConversationId] = useState(null);
     const [conversations, setConversations] = useState([]);
@@ -91,7 +96,7 @@ export default function Dashboard() {
     }, [messages, loading]);
 
     const handleNewChat = () => {
-        if (loading) return;
+        if (loading || loggingOut) return;
 
         setConversationId(null);
         setMessages([]);
@@ -102,8 +107,26 @@ export default function Dashboard() {
         inputRef.current?.focus();
     };
 
+    // Logout
+    const handleLogout = async () => {
+        if (loggingOut) return;
+
+        setLoggingOut(true);
+
+        try {
+            await logout();
+            toast.success('Logged out successfully.');
+        } catch (error) {
+            console.error('Logout error:', error);
+            toast.error('Session ended. Please login again.');
+        } finally {
+            localStorage.removeItem('nova_token');
+            navigate('/login', { replace: true });
+        }
+    };
+
     const handleSelectConversation = async (id) => {
-        if (loading) return;
+        if (loading || loggingOut) return;
 
         try {
             const response = await getConversation(id);
@@ -134,7 +157,7 @@ export default function Dashboard() {
     };
 
     const handleDeleteConversation = async (id) => {
-        if (loading) return;
+        if (loading || loggingOut) return;
 
         const confirmed = window.confirm('Are you sure you want to delete this conversation?');
 
@@ -159,7 +182,7 @@ export default function Dashboard() {
     };
 
     const handleStartRename = (conversation) => {
-        if (loading) return;
+        if (loading || loggingOut) return;
 
         setEditingConversationId(conversation.id);
         setEditingTitle(conversation.title || '');
@@ -209,7 +232,7 @@ export default function Dashboard() {
 
         const trimmedMessage = message.trim();
 
-        if (!trimmedMessage || loading) return;
+        if (!trimmedMessage || loading || loggingOut) return;
 
         const assistantId = `assistant-${Date.now()}`;
         const userId = `user-${Date.now()}`;
@@ -273,7 +296,7 @@ export default function Dashboard() {
 
             setMessages((previous) => previous.filter((item) => item.id !== assistantId));
 
-            toast.error(error.response?.data?.message || error.message || 'Failed to get AI response.');
+            toast.error(error.message || 'Failed to get AI response.');
         } finally {
             setLoading(false);
             inputRef.current?.focus();
@@ -337,7 +360,7 @@ export default function Dashboard() {
                     <button
                         type="button"
                         onClick={handleNewChat}
-                        disabled={loading}
+                        disabled={loading || loggingOut}
                         className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
                     >
                         <Plus size={18} />
@@ -361,7 +384,6 @@ export default function Dashboard() {
                 <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                     <div className="mb-3 flex items-center justify-between px-2">
                         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Chats</p>
-
                         <MessageSquare size={15} className="text-slate-500" />
                     </div>
 
@@ -372,7 +394,6 @@ export default function Dashboard() {
                     ) : filteredConversations.length === 0 ? (
                         <div className="px-3 py-8 text-center">
                             <MessageSquare size={25} className="mx-auto mb-2 text-slate-600" />
-
                             <p className="text-xs text-slate-500">
                                 {searchTerm ? 'No matching conversations.' : 'No conversations yet.'}
                             </p>
@@ -393,13 +414,8 @@ export default function Dashboard() {
                                                 value={editingTitle}
                                                 onChange={(event) => setEditingTitle(event.target.value)}
                                                 onKeyDown={(event) => {
-                                                    if (event.key === 'Enter') {
-                                                        handleSaveRename(conversation.id);
-                                                    }
-
-                                                    if (event.key === 'Escape') {
-                                                        handleCancelRename();
-                                                    }
+                                                    if (event.key === 'Enter') handleSaveRename(conversation.id);
+                                                    if (event.key === 'Escape') handleCancelRename();
                                                 }}
                                                 maxLength={100}
                                                 className="min-w-0 flex-1 rounded-lg border border-blue-500 bg-slate-950 px-2 py-2 text-xs text-white outline-none"
@@ -428,7 +444,7 @@ export default function Dashboard() {
                                             <button
                                                 type="button"
                                                 onClick={() => handleSelectConversation(conversation.id)}
-                                                disabled={loading}
+                                                disabled={loading || loggingOut}
                                                 className="min-w-0 flex-1 text-left disabled:opacity-50"
                                             >
                                                 <p className="truncate px-1 text-sm text-slate-300">
@@ -470,16 +486,25 @@ export default function Dashboard() {
                 {/* Sidebar footer */}
                 <div className="shrink-0 border-t border-slate-800 p-4">
                     <div className="flex items-center gap-3 rounded-xl bg-slate-800/70 p-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600/20 text-blue-400">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-blue-400">
                             <Bot size={20} />
                         </div>
 
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold text-white">Nova AI</p>
                             <p className="text-xs text-slate-500">Your AI assistant</p>
                         </div>
 
-                        <MoreHorizontal size={19} className="ml-auto text-slate-500" />
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            disabled={loggingOut}
+                            title="Logout"
+                            className="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-red-400 transition hover:bg-red-500/10 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {loggingOut ? <LoaderCircle size={17} className="animate-spin" /> : <LogOut size={17} />}
+                            <span>{loggingOut ? 'Logging out...' : 'Logout'}</span>
+                        </button>
                     </div>
                 </div>
             </aside>
@@ -513,7 +538,7 @@ export default function Dashboard() {
                     <button
                         type="button"
                         onClick={handleNewChat}
-                        disabled={loading}
+                        disabled={loading || loggingOut}
                         className="flex shrink-0 items-center gap-2 rounded-lg border border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50 sm:px-3"
                     >
                         <Plus size={15} />
@@ -681,13 +706,13 @@ export default function Dashboard() {
                                 onKeyDown={handleInputKeyDown}
                                 placeholder="Message Nova AI..."
                                 rows={1}
-                                disabled={loading}
+                                disabled={loading || loggingOut}
                                 className="max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base text-white outline-none placeholder:text-slate-500 disabled:opacity-50 sm:px-3 sm:text-sm"
                             />
 
                             <button
                                 type="submit"
-                                disabled={!message.trim() || loading}
+                                disabled={!message.trim() || loading || loggingOut}
                                 aria-label="Send message"
                                 className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500"
                             >
