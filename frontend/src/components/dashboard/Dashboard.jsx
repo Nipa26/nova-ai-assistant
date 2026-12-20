@@ -1,6 +1,7 @@
 import {
     Bot,
     Check,
+    Clipboard,
     LoaderCircle,
     LogOut,
     Menu,
@@ -58,6 +59,7 @@ export default function Dashboard() {
     const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
+    const [copiedMessageId, setCopiedMessageId] = useState(null);
 
     const [conversationId, setConversationId] = useState(null);
     const [conversations, setConversations] = useState([]);
@@ -103,11 +105,11 @@ export default function Dashboard() {
         setMessage('');
         setEditingConversationId(null);
         setSidebarOpen(false);
+        setCopiedMessageId(null);
 
         inputRef.current?.focus();
     };
 
-    // Logout
     const handleLogout = async () => {
         if (loggingOut) return;
 
@@ -122,6 +124,26 @@ export default function Dashboard() {
         } finally {
             localStorage.removeItem('nova_token');
             navigate('/login', { replace: true });
+        }
+    };
+
+    const handleCopyMessage = async (content, id) => {
+        if (!content?.trim()) {
+            toast.error('Nothing to copy.');
+            return;
+        }
+
+        try {
+            await navigator.clipboard.writeText(content);
+            setCopiedMessageId(id);
+            toast.success('Response copied!');
+
+            setTimeout(() => {
+                setCopiedMessageId((previous) => (previous === id ? null : previous));
+            }, 2000);
+        } catch (error) {
+            console.error('Copy error:', error);
+            toast.error('Could not copy response.');
         }
     };
 
@@ -149,6 +171,7 @@ export default function Dashboard() {
                 }))
             );
 
+            setCopiedMessageId(null);
             setSidebarOpen(false);
         } catch (error) {
             console.error('Load conversation error:', error);
@@ -316,7 +339,6 @@ export default function Dashboard() {
 
     return (
         <div className="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
-            {/* Mobile sidebar overlay */}
             {sidebarOpen && (
                 <button
                     type="button"
@@ -326,13 +348,11 @@ export default function Dashboard() {
                 />
             )}
 
-            {/* Sidebar */}
             <aside
                 className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-300 md:static md:max-w-none md:translate-x-0 ${
                     sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                 }`}
             >
-                {/* Sidebar header */}
                 <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 px-5">
                     <div className="flex items-center gap-3">
                         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600">
@@ -355,7 +375,6 @@ export default function Dashboard() {
                     </button>
                 </div>
 
-                {/* Sidebar actions */}
                 <div className="shrink-0 p-4">
                     <button
                         type="button"
@@ -380,7 +399,6 @@ export default function Dashboard() {
                     </div>
                 </div>
 
-                {/* Conversation history */}
                 <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                     <div className="mb-3 flex items-center justify-between px-2">
                         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Chats</p>
@@ -483,7 +501,6 @@ export default function Dashboard() {
                     )}
                 </div>
 
-                {/* Sidebar footer */}
                 <div className="shrink-0 border-t border-slate-800 p-4">
                     <div className="flex items-center gap-3 rounded-xl bg-slate-800/70 p-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-blue-400">
@@ -509,9 +526,7 @@ export default function Dashboard() {
                 </div>
             </aside>
 
-            {/* Main chat area */}
             <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                {/* Header */}
                 <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950 px-3 sm:px-4 md:px-6">
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                         <button
@@ -546,7 +561,6 @@ export default function Dashboard() {
                     </button>
                 </header>
 
-                {/* Chat messages */}
                 <section className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
                     <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-3 py-5 sm:px-5 sm:py-8 md:px-8">
                         {messages.length === 0 ? (
@@ -666,6 +680,30 @@ export default function Dashboard() {
                                                         <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-blue-400 align-middle" />
                                                     )}
                                             </p>
+
+                                            {item.role === 'assistant' && item.content && !loading && (
+                                                <div className="mt-3 flex justify-end border-t border-slate-800 pt-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyMessage(item.content, item.id)}
+                                                        title="Copy response"
+                                                        aria-label="Copy AI response"
+                                                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                                                    >
+                                                        {copiedMessageId === item.id ? (
+                                                            <>
+                                                                <Check size={14} className="text-emerald-400" />
+                                                                <span className="text-emerald-400">Copied!</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Clipboard size={14} />
+                                                                <span>Copy</span>
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
 
                                         {item.role === 'user' && (
@@ -695,7 +733,6 @@ export default function Dashboard() {
                     </div>
                 </section>
 
-                {/* Message input */}
                 <footer className="shrink-0 border-t border-slate-800 bg-slate-950 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-4 md:px-8">
                     <form onSubmit={handleSend} className="mx-auto w-full max-w-4xl">
                         <div className="flex items-end gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-2 transition focus-within:border-blue-500 sm:gap-3">
