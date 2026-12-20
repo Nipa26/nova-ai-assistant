@@ -1,63 +1,49 @@
-# 🤖 Nova AI Assistant
+# Nova AI – AI Chat Assistant
 
-An AI-powered conversational assistant built with **Laravel 12, React, and OpenAI API**.
+Nova AI is a full-stack AI chat application built with Laravel 12 and React. It integrates the Groq API to generate AI-powered responses and provides a modern, responsive chat interface with conversation history and streaming responses.
 
-Nova AI aims to provide an intelligent, modern, and user-friendly AI chat experience with real-time responses, conversation management, and AI-powered workflows.
+## Features
 
-## 🚀 Tech Stack
+- User Registration and Login
+- Secure API Authentication using Laravel Sanctum
+- AI Chat powered by Groq API
+- Real-time Streaming AI Responses (Server-Sent Events)
+- Conversation History
+- Create and Manage Conversations
+- Rename Conversations
+- Delete Conversations
+- Context-aware AI Conversations
+- Structured AI Responses
+- Input Validation and Error Handling
+- Responsive Dashboard UI
+- Secure Logout
 
-### Frontend
-
-- React.js
-- Vite
-- Tailwind CSS
-- React Router DOM
-- Axios
-- Lucide React
-- React Hot Toast
+## Technologies Used
 
 ### Backend
 
+- PHP 8.2+
 - Laravel 12
-- PHP
-- RESTful API
-
-### Database
-
+- Laravel Sanctum
 - MySQL
+- OpenAI PHP Laravel Client
+- Groq API
 
-### AI Integration
+### Frontend
 
-- OpenAI API
+- React
+- Vite
+- JavaScript
+- Tailwind CSS
+- Axios
+- React Router
+- Lucide React
+- React Hot Toast
 
-## ✨ Features
-
-### Implemented
-
-- [x] Laravel 12 Backend Setup
-- [x] React + Vite Frontend Setup
-- [x] Frontend and Backend Project Structure
-
-### Planned Features
-
-- [ ] User Registration and Login
-- [ ] AI-Powered Chat Assistant
-- [ ] OpenAI API Integration
-- [ ] Real-Time Streaming Responses
-- [ ] Conversation History
-- [ ] Create, Rename and Delete Chats
-- [ ] System Prompt Management
-- [ ] Structured JSON Responses
-- [ ] AI Response Validation
-- [ ] User Dashboard
-- [ ] Admin Dashboard
-- [ ] Dark and Light Mode
-- [ ] Responsive Design
-
-## 📁 Project Structure
+## Project Structure
 
 ```text
-nova-ai-assistant/
+nova-api/
 │
 ├── backend/
 │   ├── app/
@@ -65,38 +51,79 @@ nova-ai-assistant/
 │   ├── config/
 │   ├── database/
 │   ├── routes/
-│   └── ...
+│   ├── .env.example
+│   └── artisan
 │
 ├── frontend/
 │   ├── public/
 │   ├── src/
-│   ├── package.json
-│   └── ...
+│   │   ├── components/
+│   │   ├── services/
+│   │   └── ...
+│   ├── .env.example
+│   └── package.json
 │
 └── README.md
 ```
 
-## ⚙️ Installation
+## Requirements
 
-### 1. Clone Repository
+Before running this project, make sure you have:
+
+- PHP 8.2 or higher
+- Composer
+- Node.js and npm
+- MySQL
+- Git
+- Groq API Key
+
+## Installation
+
+### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/nova-ai-assistant.git
+git clone YOUR_GITHUB_REPOSITORY_URL
+cd nova-api
 ```
 
 ### 2. Backend Setup
 
 ```bash
-cd nova-ai-assistant/backend
-
+cd backend
 composer install
+```
 
-copy .env.example .env
+Create your environment file:
 
+```bash
+cp .env.example .env
+```
+
+Generate the application key:
+
+```bash
 php artisan key:generate
 ```
 
-Configure your database credentials in `.env`.
+Configure your database in `backend/.env`:
+
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=nova_ai
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+Configure Groq API:
+
+```env
+OPENAI_API_KEY=YOUR_GROQ_API_KEY
+OPENAI_BASE_URL=https://api.groq.com/openai/v1
+```
+
+Set the model according to your backend configuration.
 
 Run migrations:
 
@@ -104,7 +131,7 @@ Run migrations:
 php artisan migrate
 ```
 
-Start Laravel server:
+Start the Laravel development server:
 
 ```bash
 php artisan serve
@@ -121,28 +148,91 @@ http://127.0.0.1:8000
 Open another terminal:
 
 ```bash
-cd nova-ai-assistant/frontend
-
+cd frontend
 npm install
+```
 
+Create `frontend/.env`:
+
+```env
+VITE_API_URL=http://127.0.0.1:8000/api
+```
+
+Start the React development server:
+
+```bash
 npm run dev
 ```
 
-Frontend URL:
+Frontend will run at the URL displayed by Vite, usually:
 
 ```text
 http://localhost:5173
-
 ```
 
-## 🎯 Project Goals
+## API Endpoints
 
-Nova AI is being developed to demonstrate practical experience in:
+All protected endpoints require a valid Sanctum Bearer Token.
 
-- Full-stack application development
-- AI and LLM API integration
-- Prompt engineering and context management
-- Structured AI outputs
-- Streaming AI responses
-- Backend API development
-- Secure authentication and data management
+### Authentication
+
+| Method | Endpoint        | Description            |
+| ------ | --------------- | ---------------------- |
+| POST   | `/api/register` | Register a new user    |
+| POST   | `/api/login`    | Login                  |
+| POST   | `/api/logout`   | Logout                 |
+| GET    | `/api/user`     | Get authenticated user |
+
+### AI Chat
+
+| Method | Endpoint           | Description                               |
+| ------ | ------------------ | ----------------------------------------- |
+| POST   | `/api/chat`        | Send a message and receive an AI response |
+| POST   | `/api/chat/stream` | Receive a streamed AI response            |
+
+### Conversations
+
+| Method | Endpoint                  | Description              |
+| ------ | ------------------------- | ------------------------ |
+| GET    | `/api/conversations`      | Get conversation history |
+| GET    | `/api/conversations/{id}` | Get conversation details |
+| PUT    | `/api/conversations/{id}` | Rename a conversation    |
+| DELETE | `/api/conversations/{id}` | Delete a conversation    |
+
+## Environment Variables
+
+Never commit actual `.env` files or API keys to GitHub.
+
+Keep your API credentials private and use environment variables for configuration.
+
+## Development
+
+Run the backend and frontend in separate terminals:
+
+**Backend:**
+
+```bash
+cd backend
+php artisan serve
+```
+
+**Frontend:**
+
+```bash
+cd frontend
+npm run dev
+```
+
+## Future Improvements
+
+- Markdown response rendering
+- Code syntax highlighting
+- Copy AI response
+- Regenerate AI response
+- Export conversations
+- User profile management
+- Production deployment
+
+## License
+
+This project is currently developed as a personal portfolio project.
