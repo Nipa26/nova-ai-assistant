@@ -19,6 +19,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 
+import MarkdownMessage from './MarkdownMessage';
+
 import {
     deleteConversation,
     getConversation,
@@ -391,7 +393,6 @@ export default function Dashboard() {
         } catch (error) {
             console.error('Regenerate response error:', error);
 
-            // Restore the previous answer if regeneration fails.
             setMessages((previous) =>
                 previous.map((messageItem) => (messageItem.id === item.id ? previousMessage : messageItem))
             );
@@ -750,15 +751,15 @@ export default function Dashboard() {
                                                 </div>
                                             )}
 
-                                            <p className="whitespace-pre-wrap wrap-words">
-                                                {item.content}
+                                            {item.role === 'assistant' ? (
+                                                <MarkdownMessage content={item.content} />
+                                            ) : (
+                                                <p className="whitespace-pre-wrap wrap-words">{item.content}</p>
+                                            )}
 
-                                                {loading &&
-                                                    item.role === 'assistant' &&
-                                                    index === messages.length - 1 && (
-                                                        <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-blue-400 align-middle" />
-                                                    )}
-                                            </p>
+                                            {loading && item.role === 'assistant' && index === messages.length - 1 && (
+                                                <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-blue-400 align-middle" />
+                                            )}
 
                                             {item.role === 'assistant' &&
                                                 item.id === lastMessage?.id &&
