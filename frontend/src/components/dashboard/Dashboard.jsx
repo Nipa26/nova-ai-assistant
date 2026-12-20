@@ -98,6 +98,7 @@ export default function Dashboard() {
         setMessage('');
         setEditingConversationId(null);
         setSidebarOpen(false);
+
         inputRef.current?.focus();
     };
 
@@ -291,24 +292,25 @@ export default function Dashboard() {
     };
 
     return (
-        <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
+        <div className="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
             {/* Mobile sidebar overlay */}
             {sidebarOpen && (
                 <button
                     type="button"
                     aria-label="Close sidebar"
                     onClick={() => setSidebarOpen(false)}
-                    className="fixed inset-0 z-30 bg-black/60 md:hidden"
+                    className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden"
                 />
             )}
 
             {/* Sidebar */}
             <aside
-                className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-300 md:static md:translate-x-0 ${
+                className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-300 md:static md:max-w-none md:translate-x-0 ${
                     sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                 }`}
             >
-                <div className="flex h-16 items-center justify-between border-b border-slate-800 px-5">
+                {/* Sidebar header */}
+                <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 px-5">
                     <div className="flex items-center gap-3">
                         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600">
                             <Sparkles size={19} className="text-white" />
@@ -323,13 +325,15 @@ export default function Dashboard() {
                     <button
                         type="button"
                         onClick={() => setSidebarOpen(false)}
+                        aria-label="Close sidebar"
                         className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 md:hidden"
                     >
                         <X size={19} />
                     </button>
                 </div>
 
-                <div className="p-4">
+                {/* Sidebar actions */}
+                <div className="shrink-0 p-4">
                     <button
                         type="button"
                         onClick={handleNewChat}
@@ -353,7 +357,8 @@ export default function Dashboard() {
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-3 pb-4">
+                {/* Conversation history */}
+                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                     <div className="mb-3 flex items-center justify-between px-2">
                         <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Chats</p>
 
@@ -462,7 +467,8 @@ export default function Dashboard() {
                     )}
                 </div>
 
-                <div className="border-t border-slate-800 p-4">
+                {/* Sidebar footer */}
+                <div className="shrink-0 border-t border-slate-800 p-4">
                     <div className="flex items-center gap-3 rounded-xl bg-slate-800/70 p-3">
                         <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600/20 text-blue-400">
                             <Bot size={20} />
@@ -479,19 +485,21 @@ export default function Dashboard() {
             </aside>
 
             {/* Main chat area */}
-            <main className="flex min-w-0 flex-1 flex-col">
-                <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950 px-4 md:px-6">
-                    <div className="flex items-center gap-3">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                {/* Header */}
+                <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950 px-3 sm:px-4 md:px-6">
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                         <button
                             type="button"
                             onClick={() => setSidebarOpen(true)}
+                            aria-label="Open sidebar"
                             className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 md:hidden"
                         >
                             <Menu size={21} />
                         </button>
 
-                        <div>
-                            <h2 className="text-sm font-semibold text-white">
+                        <div className="min-w-0">
+                            <h2 className="truncate text-sm font-semibold text-white">
                                 {conversationId ? 'Your Conversation' : 'New Chat'}
                             </h2>
 
@@ -506,29 +514,32 @@ export default function Dashboard() {
                         type="button"
                         onClick={handleNewChat}
                         disabled={loading}
-                        className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50"
+                        className="flex shrink-0 items-center gap-2 rounded-lg border border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50 sm:px-3"
                     >
                         <Plus size={15} />
                         <span className="hidden sm:inline">New Chat</span>
                     </button>
                 </header>
 
-                <section className="flex-1 overflow-y-auto">
-                    <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-8 md:px-8">
+                {/* Chat messages */}
+                <section className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+                    <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-3 py-5 sm:px-5 sm:py-8 md:px-8">
                         {messages.length === 0 ? (
-                            <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
-                                <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600/15 ring-1 ring-blue-500/20">
+                            <div className="flex flex-1 flex-col items-center justify-center py-10 text-center sm:py-12">
+                                <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600/15 ring-1 ring-blue-500/20">
                                     <Sparkles size={30} className="text-blue-400" />
                                 </div>
 
-                                <h2 className="text-2xl font-bold text-white md:text-3xl">Hello, I'm Nova AI</h2>
+                                <h2 className="text-xl font-bold text-white sm:text-2xl md:text-3xl">
+                                    Hello, I'm Nova AI
+                                </h2>
 
-                                <p className="mt-3 max-w-md text-sm leading-6 text-slate-400">
+                                <p className="mt-3 max-w-md px-2 text-sm leading-6 text-slate-400">
                                     Your intelligent AI assistant. Ask questions, explore ideas, or get help with your
                                     work.
                                 </p>
 
-                                <div className="mt-8 grid w-full max-w-xl gap-3 sm:grid-cols-2">
+                                <div className="mt-7 grid w-full max-w-xl grid-cols-1 gap-3 sm:mt-8 sm:grid-cols-2">
                                     {[
                                         {
                                             title: 'Explain something',
@@ -554,7 +565,10 @@ export default function Dashboard() {
                                         <button
                                             key={item.title}
                                             type="button"
-                                            onClick={() => setMessage(item.prompt)}
+                                            onClick={() => {
+                                                setMessage(item.prompt);
+                                                inputRef.current?.focus();
+                                            }}
                                             className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-left transition hover:border-blue-500/60 hover:bg-slate-800"
                                         >
                                             <p className="text-sm font-semibold text-slate-200">{item.title}</p>
@@ -564,22 +578,22 @@ export default function Dashboard() {
                                 </div>
                             </div>
                         ) : (
-                            <div className="space-y-7">
+                            <div className="space-y-6 sm:space-y-7">
                                 {messages.map((item, index) => (
                                     <div
                                         key={item.id ?? index}
-                                        className={`flex gap-3 ${
+                                        className={`flex min-w-0 gap-2 sm:gap-3 ${
                                             item.role === 'user' ? 'justify-end' : 'justify-start'
                                         }`}
                                     >
                                         {item.role !== 'user' && (
-                                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600">
+                                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 sm:h-9 sm:w-9">
                                                 <Sparkles size={18} className="text-white" />
                                             </div>
                                         )}
 
                                         <div
-                                            className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-7 sm:max-w-[75%] ${
+                                            className={`min-w-0 max-w-[calc(100%-2.5rem)] rounded-2xl px-3 py-3 text-sm leading-7 wrap-words sm:max-w-[75%] sm:px-4 ${
                                                 item.role === 'user'
                                                     ? 'rounded-br-md bg-blue-600 text-white'
                                                     : 'rounded-bl-md border border-slate-800 bg-slate-900 text-slate-200'
@@ -620,6 +634,7 @@ export default function Dashboard() {
 
                                             <p className="whitespace-pre-wrap wrap-words">
                                                 {item.content}
+
                                                 {loading &&
                                                     item.role === 'assistant' &&
                                                     index === messages.length - 1 && (
@@ -629,7 +644,7 @@ export default function Dashboard() {
                                         </div>
 
                                         {item.role === 'user' && (
-                                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-bold text-white">
+                                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-[10px] font-bold text-white sm:h-9 sm:w-9 sm:text-xs">
                                                 You
                                             </div>
                                         )}
@@ -638,7 +653,7 @@ export default function Dashboard() {
 
                                 {loading && messages[messages.length - 1]?.content === '' && (
                                     <div className="flex items-center gap-3">
-                                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600">
+                                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 sm:h-9 sm:w-9">
                                             <Sparkles size={18} className="text-white" />
                                         </div>
 
@@ -656,9 +671,9 @@ export default function Dashboard() {
                 </section>
 
                 {/* Message input */}
-                <footer className="shrink-0 border-t border-slate-800 bg-slate-950 px-4 py-4 md:px-8">
-                    <form onSubmit={handleSend} className="mx-auto max-w-4xl">
-                        <div className="flex items-end gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-2 transition focus-within:border-blue-500">
+                <footer className="shrink-0 border-t border-slate-800 bg-slate-950 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-4 md:px-8">
+                    <form onSubmit={handleSend} className="mx-auto w-full max-w-4xl">
+                        <div className="flex items-end gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-2 transition focus-within:border-blue-500 sm:gap-3">
                             <textarea
                                 ref={inputRef}
                                 value={message}
@@ -667,19 +682,20 @@ export default function Dashboard() {
                                 placeholder="Message Nova AI..."
                                 rows={1}
                                 disabled={loading}
-                                className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-3 py-3 text-sm text-white outline-none placeholder:text-slate-500 disabled:opacity-50"
+                                className="max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base text-white outline-none placeholder:text-slate-500 disabled:opacity-50 sm:px-3 sm:text-sm"
                             />
 
                             <button
                                 type="submit"
                                 disabled={!message.trim() || loading}
+                                aria-label="Send message"
                                 className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500"
                             >
                                 {loading ? <LoaderCircle size={19} className="animate-spin" /> : <Send size={18} />}
                             </button>
                         </div>
 
-                        <p className="mt-3 text-center text-[11px] text-slate-600">
+                        <p className="mt-2 text-center text-[10px] text-slate-600 sm:mt-3 sm:text-[11px]">
                             Nova AI can make mistakes. Check important information.
                         </p>
                     </form>

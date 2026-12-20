@@ -4,7 +4,26 @@
     box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#root {
+    width: 100%;
+    min-height: 100%;
     margin: 0;
+}
+
+body {
     font-family: Inter, system-ui, sans-serif;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+textarea {
+    font: inherit;
+}
+
+img {
+    max-width: 100%;
 }
