@@ -16,6 +16,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // AI Chat
     Route::post('/chat', [ChatController::class, 'send']);
     Route::post('/chat/stream', [ChatController::class, 'stream']);
+    Route::post('/chat/regenerate', [ChatController::class, 'regenerate']);
 
     // Conversations
     Route::get('/conversations', [ConversationController::class, 'index']);

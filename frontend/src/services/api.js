@@ -40,21 +40,18 @@ export const logout = async () => {
     }
 };
 
-// Streaming AI response
-export const streamChatMessage = async (message, conversationId = null, onChunk = () => {}, onComplete = () => {}) => {
+// Shared streaming handler
+const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete = () => {}) => {
     const token = localStorage.getItem('nova_token');
 
-    const response = await fetch(`${import.meta.env.VITE_API_URL}/chat/stream`, {
+    const response = await fetch(`${import.meta.env.VITE_API_URL}${endpoint}`, {
         method: 'POST',
         headers: {
             Accept: 'text/event-stream',
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-            message,
-            conversation_id: conversationId,
-        }),
+        body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
@@ -176,6 +173,31 @@ export const streamChatMessage = async (message, conversationId = null, onChunk 
     } finally {
         reader.releaseLock();
     }
+};
+
+// Streaming AI response
+export const streamChatMessage = async (message, conversationId = null, onChunk = () => {}, onComplete = () => {}) => {
+    return streamRequest(
+        '/chat/stream',
+        {
+            message,
+            conversation_id: conversationId,
+        },
+        onChunk,
+        onComplete
+    );
+};
+
+// Regenerate the latest AI response without creating a duplicate user message
+export const regenerateChatMessage = async (conversationId, onChunk = () => {}, onComplete = () => {}) => {
+    return streamRequest(
+        '/chat/regenerate',
+        {
+            conversation_id: conversationId,
+        },
+        onChunk,
+        onComplete
+    );
 };
 
 export const getConversations = async () => {

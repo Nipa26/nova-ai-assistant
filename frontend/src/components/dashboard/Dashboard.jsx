@@ -8,6 +8,7 @@ import {
     MessageSquare,
     Pencil,
     Plus,
+    RefreshCw,
     Search,
     Send,
     Sparkles,
@@ -23,6 +24,7 @@ import {
     getConversation,
     getConversations,
     logout,
+    regenerateChatMessage,
     renameConversation,
     streamChatMessage,
 } from '../../services/api';
@@ -60,6 +62,7 @@ export default function Dashboard() {
     const [loading, setLoading] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [copiedMessageId, setCopiedMessageId] = useState(null);
+    const [regeneratingMessageId, setRegeneratingMessageId] = useState(null);
 
     const [conversationId, setConversationId] = useState(null);
     const [conversations, setConversations] = useState([]);
@@ -106,6 +109,7 @@ export default function Dashboard() {
         setEditingConversationId(null);
         setSidebarOpen(false);
         setCopiedMessageId(null);
+        setRegeneratingMessageId(null);
 
         inputRef.current?.focus();
     };
@@ -303,6 +307,7 @@ export default function Dashboard() {
                             item.id === assistantId
                                 ? {
                                       ...item,
+                                      id: data.message_id ?? item.id,
                                       content: data.structured_output?.content ?? item.content,
                                       responseType: data.structured_output?.type ?? 'answer',
                                       summary: data.structured_output?.summary ?? '',
@@ -326,6 +331,78 @@ export default function Dashboard() {
         }
     };
 
+    // Regenerate the latest assistant response
+    const handleRegenerate = async (item) => {
+        if (!conversationId || loading || loggingOut) return;
+
+        const previousMessage = { ...item };
+
+        setLoading(true);
+        setRegeneratingMessageId(item.id);
+        setCopiedMessageId(null);
+
+        setMessages((previous) =>
+            previous.map((messageItem) =>
+                messageItem.id === item.id
+                    ? {
+                          ...messageItem,
+                          content: '',
+                          responseType: null,
+                          summary: '',
+                      }
+                    : messageItem
+            )
+        );
+
+        try {
+            await regenerateChatMessage(
+                conversationId,
+                (chunk) => {
+                    setMessages((previous) =>
+                        previous.map((messageItem) =>
+                            messageItem.id === item.id
+                                ? {
+                                      ...messageItem,
+                                      content: messageItem.content + chunk,
+                                  }
+                                : messageItem
+                        )
+                    );
+                },
+                (data) => {
+                    setMessages((previous) =>
+                        previous.map((messageItem) =>
+                            messageItem.id === item.id
+                                ? {
+                                      ...messageItem,
+                                      id: data.message_id ?? messageItem.id,
+                                      content: data.structured_output?.content ?? messageItem.content,
+                                      responseType: data.structured_output?.type ?? 'answer',
+                                      summary: data.structured_output?.summary ?? '',
+                                  }
+                                : messageItem
+                        )
+                    );
+                }
+            );
+
+            toast.success('Response regenerated successfully.');
+            await loadConversations();
+        } catch (error) {
+            console.error('Regenerate response error:', error);
+
+            // Restore the previous answer if regeneration fails.
+            setMessages((previous) =>
+                previous.map((messageItem) => (messageItem.id === item.id ? previousMessage : messageItem))
+            );
+
+            toast.error(error.message || 'Could not regenerate response.');
+        } finally {
+            setLoading(false);
+            setRegeneratingMessageId(null);
+        }
+    };
+
     const filteredConversations = conversations.filter((conversation) =>
         (conversation.title || 'New Chat').toLowerCase().includes(searchTerm.toLowerCase())
     );
@@ -336,6 +413,8 @@ export default function Dashboard() {
             handleSend(event);
         }
     };
+
+    const lastMessage = messages[messages.length - 1];
 
     return (
         <div className="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
@@ -681,8 +760,31 @@ export default function Dashboard() {
                                                     )}
                                             </p>
 
+                                            {item.role === 'assistant' &&
+                                                item.id === lastMessage?.id &&
+                                                loading &&
+                                                regeneratingMessageId === item.id && (
+                                                    <div className="mt-3 flex items-center gap-2 text-xs text-blue-400">
+                                                        <LoaderCircle size={14} className="animate-spin" />
+                                                        Regenerating response...
+                                                    </div>
+                                                )}
+
                                             {item.role === 'assistant' && item.content && !loading && (
-                                                <div className="mt-3 flex justify-end border-t border-slate-800 pt-2">
+                                                <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-2">
+                                                    {item.id === lastMessage?.id && conversationId && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRegenerate(item)}
+                                                            title="Regenerate response"
+                                                            aria-label="Regenerate AI response"
+                                                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-blue-400"
+                                                        >
+                                                            <RefreshCw size={14} />
+                                                            <span>Regenerate</span>
+                                                        </button>
+                                                    )}
+
                                                     <button
                                                         type="button"
                                                         onClick={() => handleCopyMessage(item.content, item.id)}
@@ -714,18 +816,21 @@ export default function Dashboard() {
                                     </div>
                                 ))}
 
-                                {loading && messages[messages.length - 1]?.content === '' && (
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 sm:h-9 sm:w-9">
-                                            <Sparkles size={18} className="text-white" />
-                                        </div>
+                                {loading &&
+                                    lastMessage?.role === 'assistant' &&
+                                    lastMessage.content === '' &&
+                                    regeneratingMessageId !== lastMessage.id && (
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 sm:h-9 sm:w-9">
+                                                <Sparkles size={18} className="text-white" />
+                                            </div>
 
-                                        <div className="flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-400">
-                                            <LoaderCircle size={16} className="animate-spin text-blue-400" />
-                                            Nova is thinking...
+                                            <div className="flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-400">
+                                                <LoaderCircle size={16} className="animate-spin text-blue-400" />
+                                                Nova is thinking...
+                                            </div>
                                         </div>
-                                    </div>
-                                )}
+                                    )}
                             </div>
                         )}
 

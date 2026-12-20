@@ -9,7 +9,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use JsonException;
 use OpenAI\Laravel\Facades\OpenAI;
 use Throwable;
 
@@ -42,9 +41,15 @@ Rules:
 PROMPT;
     }
 
-    private function getConversationMessages($conversation): array
+    private function getConversationMessages($conversation, ?int $excludeMessageId = null): array
     {
-        $history = $conversation->messages()
+        $query = $conversation->messages();
+
+        if ($excludeMessageId !== null) {
+            $query->where('id', '!=', $excludeMessageId);
+        }
+
+        $history = $query
             ->latest('id')
             ->take(30)
             ->get()
@@ -67,12 +72,7 @@ PROMPT;
 
     private function validateStructuredOutput(string $content): array
     {
-        $output = json_decode(
-            $content,
-            true,
-            512,
-            JSON_THROW_ON_ERROR
-        );
+        $output = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
 
         if (!is_array($output) || array_is_list($output)) {
             throw new \UnexpectedValueException('Invalid AI response structure.');
@@ -220,7 +220,6 @@ PROMPT;
                     if (is_string($content) && $content !== '') {
                         $aiMessage .= $content;
 
-                        // Send raw JSON chunks; frontend will parse the content field.
                         $sendEvent('chunk', [
                             'chunk' => $content,
                         ]);
@@ -258,6 +257,125 @@ PROMPT;
                 $sendEvent('error', [
                     'success' => false,
                     'message' => 'Unable to stream an AI response. Please try again.',
+                ]);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache, no-transform',
+            'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    public function regenerate(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'conversation_id' => ['required', 'integer'],
+        ]);
+
+        $conversation = $request->user()
+            ->conversations()
+            ->findOrFail($validated['conversation_id']);
+
+        $lastAssistantMessage = $conversation->messages()
+            ->where('role', 'assistant')
+            ->latest('id')
+            ->first();
+
+        if (!$lastAssistantMessage) {
+            abort(422, 'No assistant response found to regenerate.');
+        }
+
+        $previousMessage = $conversation->messages()
+            ->where('id', '<', $lastAssistantMessage->id)
+            ->latest('id')
+            ->first();
+
+        if (!$previousMessage || $previousMessage->role !== 'user') {
+            abort(422, 'No user message found for regeneration.');
+        }
+
+        $messages = $this->getConversationMessages(
+            $conversation,
+            $lastAssistantMessage->id
+        );
+
+        $oldAssistantMessageId = $lastAssistantMessage->id;
+
+        return response()->stream(function () use (
+            $conversation,
+            $messages,
+            $oldAssistantMessageId
+        ) {
+            $sendEvent = function (string $event, array $data) {
+                echo "event: {$event}\n";
+                echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
+
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+
+                flush();
+            };
+
+            try {
+                $stream = OpenAI::chat()->createStreamed([
+                    'model' => 'openai/gpt-oss-20b',
+                    'messages' => $messages,
+                    'response_format' => ['type' => 'json_object'],
+                    'temperature' => 0.3,
+                    'max_tokens' => 2000,
+                ]);
+
+                $aiMessage = '';
+
+                foreach ($stream as $chunk) {
+                    $content = $chunk->choices[0]->delta->content ?? '';
+
+                    if (is_string($content) && $content !== '') {
+                        $aiMessage .= $content;
+
+                        $sendEvent('chunk', [
+                            'chunk' => $content,
+                        ]);
+                    }
+                }
+
+                if (trim($aiMessage) === '') {
+                    throw new \RuntimeException('AI returned an empty response.');
+                }
+
+                $structuredOutput = $this->validateStructuredOutput($aiMessage);
+
+                // Replace the old response only after successful generation.
+                $conversation->messages()
+                    ->where('id', $oldAssistantMessageId)
+                    ->delete();
+
+                $assistantMessage = $conversation->messages()->create([
+                    'role' => 'assistant',
+                    'content' => $structuredOutput['content'],
+                    'usage' => null,
+                    'metadata' => [
+                        'type' => $structuredOutput['type'],
+                        'summary' => $structuredOutput['summary'],
+                    ],
+                ]);
+
+                $sendEvent('complete', [
+                    'success' => true,
+                    'conversation_id' => $conversation->id,
+                    'message_id' => $assistantMessage->id,
+                    'structured_output' => $structuredOutput,
+                ]);
+            } catch (Throwable $exception) {
+                Log::error('Nova AI regeneration failed.', [
+                    'conversation_id' => $conversation->id,
+                    'error' => $exception->getMessage(),
+                ]);
+
+                $sendEvent('error', [
+                    'success' => false,
+                    'message' => 'Unable to regenerate the AI response. Please try again.',
                 ]);
             }
         }, 200, [
