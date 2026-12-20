@@ -21,7 +21,7 @@ import {
     getConversation,
     getConversations,
     renameConversation,
-    sendChatMessage,
+    streamChatMessage,
 } from '../../services/api';
 
 const getConversationList = (response) => {
@@ -91,6 +91,8 @@ export default function Dashboard() {
     }, [messages, loading]);
 
     const handleNewChat = () => {
+        if (loading) return;
+
         setConversationId(null);
         setMessages([]);
         setMessage('');
@@ -100,6 +102,8 @@ export default function Dashboard() {
     };
 
     const handleSelectConversation = async (id) => {
+        if (loading) return;
+
         try {
             const response = await getConversation(id);
             const conversation = getConversationDetails(response);
@@ -129,6 +133,8 @@ export default function Dashboard() {
     };
 
     const handleDeleteConversation = async (id) => {
+        if (loading) return;
+
         const confirmed = window.confirm('Are you sure you want to delete this conversation?');
 
         if (!confirmed) return;
@@ -152,6 +158,8 @@ export default function Dashboard() {
     };
 
     const handleStartRename = (conversation) => {
+        if (loading) return;
+
         setEditingConversationId(conversation.id);
         setEditingTitle(conversation.title || '');
     };
@@ -171,6 +179,7 @@ export default function Dashboard() {
 
         try {
             const response = await renameConversation(id, title);
+
             const updatedConversation = response?.conversation ?? response?.data?.conversation;
 
             setConversations((previous) =>
@@ -194,52 +203,76 @@ export default function Dashboard() {
         }
     };
 
-    const handleSend = async (event) => {
-        event?.preventDefault();
+    const handleSend = async (e) => {
+        e?.preventDefault();
 
         const trimmedMessage = message.trim();
 
         if (!trimmedMessage || loading) return;
 
-        const userMessage = {
-            id: `user-${Date.now()}`,
-            role: 'user',
-            content: trimmedMessage,
-        };
+        const assistantId = `assistant-${Date.now()}`;
+        const userId = `user-${Date.now()}`;
 
-        setMessages((previous) => [...previous, userMessage]);
+        setMessages((previous) => [
+            ...previous,
+            {
+                id: userId,
+                role: 'user',
+                content: trimmedMessage,
+            },
+            {
+                id: assistantId,
+                role: 'assistant',
+                content: '',
+                responseType: null,
+                summary: '',
+            },
+        ]);
+
         setMessage('');
         setLoading(true);
 
         try {
-            const response = await sendChatMessage(trimmedMessage, conversationId);
-
-            if (!response?.success) {
-                throw new Error(response?.message || 'Something went wrong.');
-            }
-
-            if (response.conversation_id) {
-                setConversationId(response.conversation_id);
-            }
-
-            setMessages((previous) => [
-                ...previous,
-                {
-                    id: `assistant-${Date.now()}`,
-                    role: 'assistant',
-                    content:
-                        response.structured_output?.content ??
-                        (typeof response.message === 'string' ? response.message : (response.message?.content ?? '')),
-                    responseType: response.structured_output?.type ?? 'answer',
-                    summary: response.structured_output?.summary ?? '',
+            await streamChatMessage(
+                trimmedMessage,
+                conversationId,
+                (chunk) => {
+                    setMessages((previous) =>
+                        previous.map((item) =>
+                            item.id === assistantId
+                                ? {
+                                      ...item,
+                                      content: item.content + chunk,
+                                  }
+                                : item
+                        )
+                    );
                 },
-            ]);
+                (data) => {
+                    setConversationId(data.conversation_id);
+
+                    setMessages((previous) =>
+                        previous.map((item) =>
+                            item.id === assistantId
+                                ? {
+                                      ...item,
+                                      content: data.structured_output?.content ?? item.content,
+                                      responseType: data.structured_output?.type ?? 'answer',
+                                      summary: data.structured_output?.summary ?? '',
+                                  }
+                                : item
+                        )
+                    );
+                }
+            );
 
             await loadConversations();
         } catch (error) {
-            console.error('Chat error:', error);
+            console.error('Streaming chat error:', error);
 
-            toast.error(error.response?.data?.message || error.message || 'Failed to get a response from Nova AI.');
+            setMessages((previous) => previous.filter((item) => item.id !== assistantId));
+
+            toast.error(error.response?.data?.message || error.message || 'Failed to get AI response.');
         } finally {
             setLoading(false);
             inputRef.current?.focus();
@@ -300,7 +333,8 @@ export default function Dashboard() {
                     <button
                         type="button"
                         onClick={handleNewChat}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
+                        disabled={loading}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
                     >
                         <Plus size={18} />
                         New Chat
@@ -389,7 +423,8 @@ export default function Dashboard() {
                                             <button
                                                 type="button"
                                                 onClick={() => handleSelectConversation(conversation.id)}
-                                                className="min-w-0 flex-1 text-left"
+                                                disabled={loading}
+                                                className="min-w-0 flex-1 text-left disabled:opacity-50"
                                             >
                                                 <p className="truncate px-1 text-sm text-slate-300">
                                                     {conversation.title || 'New Chat'}
@@ -470,7 +505,8 @@ export default function Dashboard() {
                     <button
                         type="button"
                         onClick={handleNewChat}
-                        className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-blue-500 hover:text-white"
+                        disabled={loading}
+                        className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50"
                     >
                         <Plus size={15} />
                         <span className="hidden sm:inline">New Chat</span>
@@ -564,6 +600,7 @@ export default function Dashboard() {
                                                             ? item.responseType.replace(/_/g, ' ')
                                                             : 'AI response'}
                                                     </span>
+
                                                     {item.summary && (
                                                         <span className="text-xs text-slate-500">
                                                             Structured response
@@ -581,7 +618,14 @@ export default function Dashboard() {
                                                 </div>
                                             )}
 
-                                            <p className="whitespace-pre-wrap wrap-words">{item.content}</p>
+                                            <p className="whitespace-pre-wrap wrap-words">
+                                                {item.content}
+                                                {loading &&
+                                                    item.role === 'assistant' &&
+                                                    index === messages.length - 1 && (
+                                                        <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-full bg-blue-400 align-middle" />
+                                                    )}
+                                            </p>
                                         </div>
 
                                         {item.role === 'user' && (
@@ -592,7 +636,7 @@ export default function Dashboard() {
                                     </div>
                                 ))}
 
-                                {loading && (
+                                {loading && messages[messages.length - 1]?.content === '' && (
                                     <div className="flex items-center gap-3">
                                         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600">
                                             <Sparkles size={18} className="text-white" />
