@@ -55,6 +55,20 @@ const formatDate = (date) => {
     });
 };
 
+const formatTime = (date) => {
+    if (!date) return '';
+
+    const value = new Date(date);
+
+    if (Number.isNaN(value.getTime())) return '';
+
+    return value.toLocaleTimeString(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    });
+};
+
 export default function Dashboard() {
     const navigate = useNavigate();
 
@@ -172,6 +186,7 @@ export default function Dashboard() {
                     id: item.id,
                     role: item.role,
                     content: item.content,
+                    created_at: item.created_at,
                     responseType: item.metadata?.type ?? item.structured_output?.type ?? item.response_type ?? null,
                     summary: item.metadata?.summary ?? item.structured_output?.summary ?? item.summary ?? '',
                 }))
@@ -265,6 +280,7 @@ export default function Dashboard() {
 
         const assistantId = `assistant-${Date.now()}`;
         const userId = `user-${Date.now()}`;
+        const sentAt = new Date().toISOString();
 
         setMessages((previous) => [
             ...previous,
@@ -272,11 +288,13 @@ export default function Dashboard() {
                 id: userId,
                 role: 'user',
                 content: trimmedMessage,
+                created_at: sentAt,
             },
             {
                 id: assistantId,
                 role: 'assistant',
                 content: '',
+                created_at: new Date().toISOString(),
                 responseType: null,
                 summary: '',
             },
@@ -349,6 +367,7 @@ export default function Dashboard() {
                     ? {
                           ...messageItem,
                           content: '',
+                          created_at: new Date().toISOString(),
                           responseType: null,
                           summary: '',
                       }
@@ -770,6 +789,18 @@ export default function Dashboard() {
                                                         Regenerating response...
                                                     </div>
                                                 )}
+
+                                            {item.created_at && (
+                                                <p
+                                                    className={`mt-2 text-[10px] leading-4 ${
+                                                        item.role === 'user'
+                                                            ? 'text-right text-blue-100/70'
+                                                            : 'text-slate-500'
+                                                    }`}
+                                                >
+                                                    {formatTime(item.created_at)}
+                                                </p>
+                                            )}
 
                                             {item.role === 'assistant' && item.content && !loading && (
                                                 <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-2">
