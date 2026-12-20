@@ -12,12 +12,14 @@ class Message extends Model
         'role',
         'content',
         'usage',
+        'metadata',
     ];
 
     protected function casts(): array
     {
         return [
             'usage' => 'array',
+            'metadata' => 'array',
         ];
     }
 

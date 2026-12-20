@@ -25,14 +25,22 @@ class ConversationController extends Controller
 
     public function show(Request $request, Conversation $conversation): JsonResponse
     {
+        // Ensure the conversation belongs to the authenticated user
         abort_unless(
             $conversation->user_id === $request->user()->id,
             404
         );
 
+        // Load messages with structured metadata in chronological order
+        $conversation->load([
+            'messages' => function ($query) {
+                $query->orderBy('id', 'asc');
+            },
+        ]);
+
         return response()->json([
             'success' => true,
-            'conversation' => $conversation->load('messages'),
+            'conversation' => $conversation,
         ]);
     }
 

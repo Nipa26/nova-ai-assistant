@@ -32,13 +32,11 @@ class ChatController extends Controller
             ]);
         }
 
-        // Save user message
         $conversation->messages()->create([
             'role' => 'user',
             'content' => $validated['message'],
         ]);
 
-        // Load conversation history
         $history = $conversation->messages()
             ->latest('id')
             ->take(30)
@@ -51,29 +49,28 @@ class ChatController extends Controller
             ->values()
             ->all();
 
-        // System instructions for structured JSON output
         $systemPrompt = <<<'PROMPT'
 You are Nova AI, a helpful, friendly, and professional AI assistant.
 
-Give clear, accurate, and useful answers.
-Remember the context of the current conversation.
-Use previous messages when answering follow-up questions.
+Answer accurately and clearly.
+Use conversation history to understand follow-up questions.
 
-You MUST return a valid JSON object with exactly these fields:
+Return ONLY one valid JSON object with exactly these fields:
 
 {
     "type": "answer",
-    "content": "Your complete response here.",
-    "summary": "A short summary of your response."
+    "content": "Complete response",
+    "summary": "Short summary"
 }
 
 Rules:
-- type must be one of: answer, clarification, refusal.
+- type must be answer, clarification, or refusal.
 - content must contain the complete answer.
-- summary must contain a short summary.
-- All three fields are required.
-- Do not include Markdown code fences around the JSON.
-- Do not return any text outside the JSON object.
+- summary must be no longer than 200 characters.
+- All fields must be strings.
+- Escape quotation marks and special characters correctly.
+- Do not use Markdown code fences.
+- Do not write anything outside the JSON object.
 PROMPT;
 
         $messages = [
@@ -85,13 +82,14 @@ PROMPT;
         ];
 
         try {
-            // Request structured JSON response from Groq
             $response = OpenAI::chat()->create([
                 'model' => 'openai/gpt-oss-20b',
                 'messages' => $messages,
                 'response_format' => [
                     'type' => 'json_object',
                 ],
+                'temperature' => 0.3,
+                'max_tokens' => 2000,
             ]);
 
             $aiMessage = $response->choices[0]->message->content ?? null;
@@ -103,7 +101,6 @@ PROMPT;
                 ], 502);
             }
 
-            // Parse JSON response
             try {
                 $structuredOutput = json_decode(
                     $aiMessage,
@@ -119,19 +116,17 @@ PROMPT;
 
                 return response()->json([
                     'success' => false,
-                    'message' => 'AI returned an invalid response format. Please try again.',
+                    'message' => 'AI returned invalid JSON. Please try again.',
                 ], 502);
             }
 
-            // Ensure the response is a JSON object
             if (!is_array($structuredOutput) || array_is_list($structuredOutput)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'AI returned an invalid response structure. Please try again.',
+                    'message' => 'AI returned an invalid response structure.',
                 ], 502);
             }
 
-            // Validate AI response fields
             $validator = Validator::make($structuredOutput, [
                 'type' => ['required', 'string', 'in:answer,clarification,refusal'],
                 'content' => ['required', 'string', 'max:20000'],
@@ -150,22 +145,28 @@ PROMPT;
                 ], 502);
             }
 
-            // Save clean assistant content for conversation history
-            $conversation->messages()->create([
+            $assistantMessage = $conversation->messages()->create([
                 'role' => 'assistant',
                 'content' => $structuredOutput['content'],
                 'usage' => json_decode(
                     json_encode($response->usage),
                     true
                 ),
+                'metadata' => [
+                    'type' => $structuredOutput['type'],
+                    'summary' => $structuredOutput['summary'],
+                ],
             ]);
 
-            // Return backward-compatible message + structured output
             return response()->json([
                 'success' => true,
                 'conversation_id' => $conversation->id,
-                'message' => $structuredOutput['content'],
-                'structured_output' => $structuredOutput,
+                'message' => $assistantMessage->content,
+                'structured_output' => [
+                    'type' => $structuredOutput['type'],
+                    'content' => $structuredOutput['content'],
+                    'summary' => $structuredOutput['summary'],
+                ],
                 'usage' => $response->usage,
             ]);
         } catch (Throwable $exception) {
