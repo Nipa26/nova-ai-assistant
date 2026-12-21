@@ -1,4 +1,5 @@
 import {
+    AlertCircle,
     Bot,
     Check,
     Clipboard,
@@ -83,6 +84,7 @@ export default function Dashboard() {
     const [conversationId, setConversationId] = useState(null);
     const [conversations, setConversations] = useState([]);
     const [historyLoading, setHistoryLoading] = useState(true);
+    const [historyError, setHistoryError] = useState(false);
 
     const [searchTerm, setSearchTerm] = useState('');
     const [editingConversationId, setEditingConversationId] = useState(null);
@@ -90,16 +92,19 @@ export default function Dashboard() {
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
+    const requestLockRef = useRef(false);
 
+    // Load conversation history
     const loadConversations = useCallback(async () => {
         try {
             setHistoryLoading(true);
+            setHistoryError(false);
 
             const response = await getConversations();
             setConversations(getConversationList(response));
         } catch (error) {
             console.error('Conversation history error:', error);
-            toast.error('Could not load chat history.');
+            setHistoryError(true);
         } finally {
             setHistoryLoading(false);
         }
@@ -117,7 +122,7 @@ export default function Dashboard() {
     }, [messages, loading]);
 
     const handleNewChat = () => {
-        if (loading || loggingOut) return;
+        if (requestLockRef.current || loggingOut) return;
 
         setConversationId(null);
         setMessages([]);
@@ -130,6 +135,7 @@ export default function Dashboard() {
         inputRef.current?.focus();
     };
 
+    // Logout
     const handleLogout = async () => {
         if (loggingOut) return;
 
@@ -147,6 +153,7 @@ export default function Dashboard() {
         }
     };
 
+    // Copy response
     const handleCopyMessage = async (content, id) => {
         if (!content?.trim()) {
             toast.error('Nothing to copy.');
@@ -167,8 +174,9 @@ export default function Dashboard() {
         }
     };
 
+    // Select conversation
     const handleSelectConversation = async (id) => {
-        if (loading || loggingOut) return;
+        if (requestLockRef.current || loggingOut) return;
 
         try {
             const response = await getConversation(id);
@@ -189,6 +197,7 @@ export default function Dashboard() {
                     created_at: item.created_at,
                     responseType: item.metadata?.type ?? item.structured_output?.type ?? item.response_type ?? null,
                     summary: item.metadata?.summary ?? item.structured_output?.summary ?? item.summary ?? '',
+                    failed: false,
                 }))
             );
 
@@ -200,8 +209,9 @@ export default function Dashboard() {
         }
     };
 
+    // Delete conversation
     const handleDeleteConversation = async (id) => {
-        if (loading || loggingOut) return;
+        if (requestLockRef.current || loggingOut) return;
 
         const confirmed = window.confirm('Are you sure you want to delete this conversation?');
 
@@ -225,8 +235,9 @@ export default function Dashboard() {
         }
     };
 
+    // Start rename
     const handleStartRename = (conversation) => {
-        if (loading || loggingOut) return;
+        if (requestLockRef.current || loggingOut) return;
 
         setEditingConversationId(conversation.id);
         setEditingTitle(conversation.title || '');
@@ -237,6 +248,7 @@ export default function Dashboard() {
         setEditingTitle('');
     };
 
+    // Save rename
     const handleSaveRename = async (id) => {
         const title = editingTitle.trim();
 
@@ -247,7 +259,6 @@ export default function Dashboard() {
 
         try {
             const response = await renameConversation(id, title);
-
             const updatedConversation = response?.conversation ?? response?.data?.conversation;
 
             setConversations((previous) =>
@@ -271,42 +282,32 @@ export default function Dashboard() {
         }
     };
 
-    const handleSend = async (e) => {
-        e?.preventDefault();
-
-        const trimmedMessage = message.trim();
-
-        if (!trimmedMessage || loading || loggingOut) return;
-
-        const assistantId = `assistant-${Date.now()}`;
-        const userId = `user-${Date.now()}`;
-        const sentAt = new Date().toISOString();
-
-        setMessages((previous) => [
-            ...previous,
-            {
-                id: userId,
-                role: 'user',
-                content: trimmedMessage,
-                created_at: sentAt,
-            },
-            {
-                id: assistantId,
-                role: 'assistant',
-                content: '',
-                created_at: new Date().toISOString(),
-                responseType: null,
-                summary: '',
-            },
-        ]);
-
-        setMessage('');
+    // Shared streaming function
+    const runChatRequest = async (prompt, targetConversationId, userId, assistantId) => {
+        requestLockRef.current = true;
         setLoading(true);
+
+        setMessages((previous) => {
+            const withoutOldAssistant = previous.filter((item) => item.id !== assistantId);
+
+            return [
+                ...withoutOldAssistant,
+                {
+                    id: assistantId,
+                    role: 'assistant',
+                    content: '',
+                    created_at: new Date().toISOString(),
+                    responseType: null,
+                    summary: '',
+                    failed: false,
+                },
+            ];
+        });
 
         try {
             await streamChatMessage(
-                trimmedMessage,
-                conversationId,
+                prompt,
+                targetConversationId,
                 (chunk) => {
                     setMessages((previous) =>
                         previous.map((item) =>
@@ -320,7 +321,9 @@ export default function Dashboard() {
                     );
                 },
                 (data) => {
-                    setConversationId(data.conversation_id);
+                    if (data.conversation_id) {
+                        setConversationId(data.conversation_id);
+                    }
 
                     setMessages((previous) =>
                         previous.map((item) =>
@@ -331,6 +334,7 @@ export default function Dashboard() {
                                       content: data.structured_output?.content ?? item.content,
                                       responseType: data.structured_output?.type ?? 'answer',
                                       summary: data.structured_output?.summary ?? '',
+                                      failed: false,
                                   }
                                 : item
                         )
@@ -342,21 +346,87 @@ export default function Dashboard() {
         } catch (error) {
             console.error('Streaming chat error:', error);
 
-            setMessages((previous) => previous.filter((item) => item.id !== assistantId));
+            setMessages((previous) =>
+                previous.map((item) =>
+                    item.id === assistantId
+                        ? {
+                              ...item,
+                              content: '',
+                              failed: true,
+                              errorMessage: error.message || 'Failed to get AI response.',
+                          }
+                        : item
+                )
+            );
 
             toast.error(error.message || 'Failed to get AI response.');
         } finally {
+            requestLockRef.current = false;
             setLoading(false);
             inputRef.current?.focus();
         }
     };
 
-    // Regenerate the latest assistant response
+    // Send message
+    const handleSend = async (e) => {
+        e?.preventDefault();
+
+        const trimmedMessage = message.trim();
+
+        if (!trimmedMessage || requestLockRef.current || loggingOut) return;
+
+        const assistantId = `assistant-${Date.now()}`;
+        const userId = `user-${Date.now()}`;
+
+        const sentAt = new Date().toISOString();
+        const targetConversationId = conversationId;
+
+        setMessages((previous) => [
+            ...previous,
+            {
+                id: userId,
+                role: 'user',
+                content: trimmedMessage,
+                created_at: sentAt,
+                failed: false,
+            },
+        ]);
+
+        setMessage('');
+        setCopiedMessageId(null);
+
+        await runChatRequest(trimmedMessage, targetConversationId, userId, assistantId);
+    };
+
+    // Retry failed response
+    const handleRetry = async (assistantItem) => {
+        if (requestLockRef.current || loggingOut) return;
+
+        const assistantIndex = messages.findIndex((item) => item.id === assistantItem.id);
+
+        if (assistantIndex <= 0) return;
+
+        const previousUserMessage = messages[assistantIndex - 1];
+
+        if (previousUserMessage?.role !== 'user') {
+            toast.error('Could not find the original message.');
+            return;
+        }
+
+        const newAssistantId = `assistant-retry-${Date.now()}`;
+
+        setCopiedMessageId(null);
+
+        await runChatRequest(previousUserMessage.content, conversationId, previousUserMessage.id, newAssistantId);
+    };
+
+    // Regenerate latest assistant response
     const handleRegenerate = async (item) => {
-        if (!conversationId || loading || loggingOut) return;
+        if (!conversationId || requestLockRef.current || loggingOut) return;
 
         const previousMessage = { ...item };
 
+        requestLockRef.current = true;
         setLoading(true);
         setRegeneratingMessageId(item.id);
         setCopiedMessageId(null);
@@ -370,6 +440,7 @@ export default function Dashboard() {
                           created_at: new Date().toISOString(),
                           responseType: null,
                           summary: '',
+                          failed: false,
                       }
                     : messageItem
             )
@@ -400,6 +471,7 @@ export default function Dashboard() {
                                       content: data.structured_output?.content ?? messageItem.content,
                                       responseType: data.structured_output?.type ?? 'answer',
                                       summary: data.structured_output?.summary ?? '',
+                                      failed: false,
                                   }
                                 : messageItem
                         )
@@ -418,6 +490,7 @@ export default function Dashboard() {
 
             toast.error(error.message || 'Could not regenerate response.');
         } finally {
+            requestLockRef.current = false;
             setLoading(false);
             setRegeneratingMessageId(null);
         }
@@ -507,6 +580,20 @@ export default function Dashboard() {
                     {historyLoading ? (
                         <div className="flex items-center justify-center py-8 text-slate-500">
                             <LoaderCircle size={20} className="animate-spin" />
+                        </div>
+                    ) : historyError ? (
+                        <div className="px-3 py-6 text-center">
+                            <AlertCircle size={24} className="mx-auto mb-2 text-red-400" />
+                            <p className="text-xs text-slate-400">Could not load chat history.</p>
+
+                            <button
+                                type="button"
+                                onClick={loadConversations}
+                                className="mt-3 inline-flex items-center gap-2 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-blue-400 transition hover:bg-slate-700"
+                            >
+                                <RefreshCw size={13} />
+                                Try Again
+                            </button>
                         </div>
                     ) : filteredConversations.length === 0 ? (
                         <div className="px-3 py-8 text-center">
@@ -770,7 +857,29 @@ export default function Dashboard() {
                                                 </div>
                                             )}
 
-                                            {item.role === 'assistant' ? (
+                                            {item.role === 'assistant' && item.failed ? (
+                                                <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-3">
+                                                    <div className="flex items-start gap-2 text-red-400">
+                                                        <AlertCircle size={17} className="mt-0.5 shrink-0" />
+                                                        <div>
+                                                            <p className="text-xs font-semibold">Response failed</p>
+                                                            <p className="mt-1 text-xs leading-5 text-slate-400">
+                                                                {item.errorMessage || 'Could not generate a response.'}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRetry(item)}
+                                                        disabled={loading || loggingOut}
+                                                        className="mt-3 inline-flex items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-400 transition hover:bg-red-500/20 disabled:opacity-50"
+                                                    >
+                                                        <RefreshCw size={14} />
+                                                        Retry
+                                                    </button>
+                                                </div>
+                                            ) : item.role === 'assistant' ? (
                                                 <MarkdownMessage content={item.content} />
                                             ) : (
                                                 <p className="whitespace-pre-wrap wrap-words">{item.content}</p>
@@ -802,7 +911,7 @@ export default function Dashboard() {
                                                 </p>
                                             )}
 
-                                            {item.role === 'assistant' && item.content && !loading && (
+                                            {item.role === 'assistant' && item.content && !loading && !item.failed && (
                                                 <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-2">
                                                     {item.id === lastMessage?.id && conversationId && (
                                                         <button

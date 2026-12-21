@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL,
+    baseURL: API_URL,
+    timeout: 30000,
     headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
@@ -21,6 +24,35 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
+api.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (error.response?.status === 401) {
+            localStorage.removeItem('nova_token');
+        }
+
+        return Promise.reject(error);
+    }
+);
+
+// Get a readable API error message
+export const getApiErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
+    if (error?.name === 'AbortError') {
+        return 'Request was cancelled.';
+    }
+
+    if (error?.response?.data?.message) {
+        return error.response.data.message;
+    }
+
+    if (error?.message) {
+        return error.message;
+    }
+
+    return fallback;
+};
+
+// Normal chat request
 export const sendChatMessage = async (message, conversationId = null) => {
     const response = await api.post('/chat', {
         message,
@@ -41,27 +73,65 @@ export const logout = async () => {
 };
 
 // Shared streaming handler
-const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete = () => {}) => {
+const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete = () => {}, signal = undefined) => {
     const token = localStorage.getItem('nova_token');
 
-    const response = await fetch(`${import.meta.env.VITE_API_URL}${endpoint}`, {
-        method: 'POST',
-        headers: {
-            Accept: 'text/event-stream',
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-    });
+    if (!token) {
+        throw new Error('Your session has expired. Please login again.');
+    }
+
+    let response;
+
+    try {
+        response = await fetch(`${API_URL}${endpoint}`, {
+            method: 'POST',
+            headers: {
+                Accept: 'text/event-stream',
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(payload),
+            signal,
+        });
+    } catch (error) {
+        if (error.name === 'AbortError') {
+            throw error;
+        }
+
+        throw new Error('Unable to connect to Nova AI. Please check your internet connection.');
+    }
 
     if (!response.ok) {
         let errorMessage = 'Unable to start streaming.';
 
         try {
-            const errorData = await response.json();
-            errorMessage = errorData.message || errorMessage;
+            const contentType = response.headers.get('content-type') || '';
+
+            if (contentType.includes('application/json')) {
+                const errorData = await response.json();
+                errorMessage = errorData.message || errorMessage;
+            } else {
+                const errorText = await response.text();
+
+                if (errorText.trim()) {
+                    errorMessage = errorText.slice(0, 300);
+                }
+            }
         } catch {
-            // Keep default error message.
+            // Keep the default error message.
+        }
+
+        if (response.status === 401) {
+            localStorage.removeItem('nova_token');
+            throw new Error('Your session has expired. Please login again.');
+        }
+
+        if (response.status === 429) {
+            throw new Error('Too many requests. Please wait a moment and try again.');
+        }
+
+        if (response.status >= 500) {
+            throw new Error('Nova AI server is temporarily unavailable. Please try again later.');
         }
 
         throw new Error(errorMessage);
@@ -79,6 +149,7 @@ const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete =
     let displayedContent = '';
     let completed = false;
 
+    // Extract the partially streamed JSON content safely
     const extractContent = () => {
         const match = rawJson.match(/"content"\s*:\s*"/);
 
@@ -101,47 +172,67 @@ const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete =
 
                 return;
             } catch {
-                // Wait for the remaining JSON characters.
+                // Wait for more JSON characters.
             }
         }
     };
 
+    // Process one SSE event
     const processEvent = (eventText) => {
         const lines = eventText.split(/\r?\n/);
+
         let eventName = 'message';
         const dataLines = [];
 
-        lines.forEach((line) => {
+        for (const line of lines) {
+            if (!line || line.startsWith(':')) continue;
+
             if (line.startsWith('event:')) {
                 eventName = line.slice(6).trim();
             }
 
             if (line.startsWith('data:')) {
-                dataLines.push(line.slice(5).trim());
+                dataLines.push(line.slice(5).trimStart());
             }
-        });
+        }
 
         if (!dataLines.length) return;
 
-        const data = JSON.parse(dataLines.join('\n'));
+        const rawData = dataLines.join('\n');
+
+        if (rawData === '[DONE]') return;
+
+        let data;
+
+        try {
+            data = JSON.parse(rawData);
+        } catch {
+            throw new Error('Invalid response received from the AI server.');
+        }
 
         if (eventName === 'chunk') {
             rawJson += data.chunk || '';
             extractContent();
+            return;
         }
 
         if (eventName === 'complete') {
             completed = true;
             onComplete(data);
+            return;
         }
 
         if (eventName === 'error') {
-            throw new Error(data.message || 'Streaming failed.');
+            throw new Error(data.message || 'Nova AI could not generate a response.');
         }
     };
 
     try {
         while (true) {
+            if (signal?.aborted) {
+                throw new DOMException('Request was cancelled.', 'AbortError');
+            }
+
             const { value, done } = await reader.read();
 
             if (done) break;
@@ -168,15 +259,29 @@ const streamRequest = async (endpoint, payload, onChunk = () => {}, onComplete =
         }
 
         if (!completed) {
-            throw new Error('The streaming connection ended unexpectedly.');
+            throw new Error('The streaming connection ended unexpectedly. Please try again.');
         }
+    } catch (error) {
+        try {
+            await reader.cancel();
+        } catch {
+            // Ignore reader cancellation errors.
+        }
+
+        throw error;
     } finally {
         reader.releaseLock();
     }
 };
 
 // Streaming AI response
-export const streamChatMessage = async (message, conversationId = null, onChunk = () => {}, onComplete = () => {}) => {
+export const streamChatMessage = async (
+    message,
+    conversationId = null,
+    onChunk = () => {},
+    onComplete = () => {},
+    signal = undefined
+) => {
     return streamRequest(
         '/chat/stream',
         {
@@ -184,37 +289,48 @@ export const streamChatMessage = async (message, conversationId = null, onChunk 
             conversation_id: conversationId,
         },
         onChunk,
-        onComplete
+        onComplete,
+        signal
     );
 };
 
 // Regenerate the latest AI response without creating a duplicate user message
-export const regenerateChatMessage = async (conversationId, onChunk = () => {}, onComplete = () => {}) => {
+export const regenerateChatMessage = async (
+    conversationId,
+    onChunk = () => {},
+    onComplete = () => {},
+    signal = undefined
+) => {
     return streamRequest(
         '/chat/regenerate',
         {
             conversation_id: conversationId,
         },
         onChunk,
-        onComplete
+        onComplete,
+        signal
     );
 };
 
+// Conversation history
 export const getConversations = async () => {
     const response = await api.get('/conversations');
     return response.data;
 };
 
+// Single conversation
 export const getConversation = async (id) => {
     const response = await api.get(`/conversations/${id}`);
     return response.data;
 };
 
+// Delete conversation
 export const deleteConversation = async (id) => {
     const response = await api.delete(`/conversations/${id}`);
     return response.data;
 };
 
+// Rename conversation
 export const renameConversation = async (id, title) => {
     const response = await api.put(`/conversations/${id}`, {
         title,
